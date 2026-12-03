@@ -1,46 +1,59 @@
 # Comparação de APIs de usuários: Node.js × Go × Python
 
-Três APIs REST independentes (CRUD de `users`), com o mesmo contrato e o mesmo PostgreSQL, atrás de um gateway Nginx com balanceamento round-robin.
+Projeto desenvolvido para comparar o desempenho de três APIs REST com as mesmas funcionalidades de CRUD de usuários, utilizando diferentes linguagens e frameworks.
 
-| Serviço | Stack | Schema no PostgreSQL |
+As três APIs utilizam o mesmo PostgreSQL e seguem o mesmo contrato. As requisições passam por um gateway Nginx, que distribui a carga entre as réplicas utilizando o algoritmo round-robin.
+
+| Serviço | Tecnologias | Schema |
 |---|---|---|
-| `node-api` | Node 22 + Express + pg | `node_api` |
-| `go-api` | Go 1.25 + net/http + pgx | `go_api` |
-| `python-api` | Python 3.12 + FastAPI + asyncpg (1 worker uvicorn) | `python_api` |
+| `node-api` | Node.js 22, Express e pg | `node_api` |
+| `go-api` | Go 1.25, net/http e pgx | `go_api` |
+| `python-api` | Python 3.12, FastAPI e asyncpg | `python_api` |
 
 ## Pré-requisitos
 
 - Docker com Docker Compose v2.
 - Git.
 
-## Como subir
+## Como executar
 
-O ambiente inteiro sobe com um único comando. Os passos abaixo mudam só na instalação do Docker.
+O ambiente completo pode ser iniciado com um único comando. Basta seguir os passos de acordo com o sistema operacional.
 
 ### Linux (Ubuntu/Debian)
 
-```bash
-# 1. Instalar o Docker Engine e o plugin Compose
-#    (outras distribuições: https://docs.docker.com/engine/install/)
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker $USER      # depois saia e entre na sessão de novo
-docker compose version             # deve mostrar v2.x
+**1. Instale o Docker e o Compose:**
 
-# 2. Clonar o projeto
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER
+```
+
+Depois, encerre e inicie novamente a sessão.
+
+**2. Baixe o projeto:**
+
+```bash
 git clone https://github.com/FelipeFPicasso/Desenvolvimento-de-APIs-e-Testes-de-Desempenho.git
 cd Desenvolvimento-de-APIs-e-Testes-de-Desempenho
+```
 
-# 3. Subir (3 réplicas de cada API + gateway + PostgreSQL)
+**3. Inicie o ambiente:**
+
+```bash
 docker compose up --build
 ```
 
-Sem o `usermod`, use `sudo docker compose up --build`. Para rodar em segundo plano, acrescente `-d`.
+Esse comando inicia o PostgreSQL, o gateway e três réplicas de cada API.
+
+Para executar em segundo plano, adicione `-d` ao comando.
 
 ### Windows 10/11
 
-1. Instale o **Docker Desktop** (https://www.docker.com/products/docker-desktop/) com o backend **WSL 2**. Se o instalador pedir, ative o recurso "Virtual Machine Platform" (PowerShell como administrador: `wsl --install`) e reinicie o Windows.
-2. Abra o Docker Desktop e espere o status **Engine running**.
-3. Instale o **Git for Windows** e, no **Git Bash** (ou no PowerShell):
+**1. Instale o [Docker Desktop](https://www.docker.com/products/docker-desktop/)** com suporte ao WSL 2 e aguarde o status *Engine running*.
+
+**2. Instale o Git for Windows.**
+
+**3. Abra o PowerShell ou Git Bash e execute:**
 
 ```bash
 git clone https://github.com/FelipeFPicasso/Desenvolvimento-de-APIs-e-Testes-de-Desempenho.git
@@ -48,80 +61,118 @@ cd Desenvolvimento-de-APIs-e-Testes-de-Desempenho
 docker compose up --build
 ```
 
-### Depois de subir
+## Testando as APIs
 
-A primeira execução demora, pois baixa as imagens e compila as APIs. Acompanhe com `docker compose ps`: os serviços devem ficar `healthy`. Para testar:
+Após a inicialização, o gateway estará disponível em `http://localhost:8080`.
+
+Para verificar se uma API está funcionando:
 
 ```bash
 curl -i localhost:8080/go/health
 ```
 
-Outro número de réplicas:
+Também é possível conferir o estado dos contêineres:
 
 ```bash
-API_REPLICAS=5 docker compose up --build
-docker compose restart gateway     # o Nginx resolve os endereços das réplicas ao iniciar
+docker compose ps
 ```
 
-## Uso
+Aguarde até que os serviços estejam saudáveis (*healthy*).
 
-O gateway fica em `http://localhost:8080`, com um prefixo por API: `/node/users`, `/go/users` e `/python/users`.
+### Rotas disponíveis
+
+Cada API possui seu próprio prefixo:
+
+- `/node/users`
+- `/go/users`
+- `/python/users`
+
+Todas oferecem as mesmas operações:
 
 | Método | Rota | Descrição |
 |---|---|---|
-| `POST` | `/users` | cria um usuário |
-| `GET` | `/users` | lista todos |
-| `GET` | `/users/{id}` | consulta por ID |
-| `PUT` | `/users/{id}` | atualiza |
-| `DELETE` | `/users/{id}` | remove |
+| `POST` | `/users` | Criar usuário |
+| `GET` | `/users` | Listar usuários |
+| `GET` | `/users/{id}` | Buscar por ID |
+| `PUT` | `/users/{id}` | Atualizar usuário |
+| `DELETE` | `/users/{id}` | Remover usuário |
 
-Campos de `users`: `id`, `name`, `email`, `user`, `password`.
+Os campos de usuário são `id`, `name`, `email`, `user` e `password`.
+
+**Exemplo de uso:**
 
 ```bash
-curl -i -X POST localhost:8080/go/users -H 'Content-Type: application/json' \
+curl -i -X POST localhost:8080/go/users \
+  -H 'Content-Type: application/json' \
   -d '{"name":"Ana","email":"ana@x.com","user":"ana","password":"123"}'
-curl -i localhost:8080/go/users      # o header X-Upstream mostra a réplica que respondeu
+
+curl -i localhost:8080/go/users
 ```
 
-Respostas: `201` (POST), `200` (GET e PUT), `204` (DELETE), `400` (dados ou ID inválidos) e `404` (não encontrado). A senha é gravada como hash SHA-256 e nunca é devolvida.
+O header `X-Upstream` identifica qual réplica respondeu à requisição.
 
-## Gateway: round-robin
+As respostas seguem os seguintes códigos HTTP:
 
-O gateway é um Nginx (`gateway/nginx.conf`). O nome do serviço no Docker resolve para o IP de cada réplica e o Nginx distribui as requisições em sequência circular (round-robin, o padrão).
+- `201`: usuário criado.
+- `200`: consulta ou atualização realizada.
+- `204`: usuário removido.
+- `400`: dados ou ID inválidos.
+- `404`: usuário não encontrado.
 
-Escolhi esse algoritmo porque as réplicas são idênticas e sem estado (o estado fica no banco), as requisições têm custo parecido (uma consulta simples cada) e ele não acrescenta custo de coordenação. `least_conn` só compensaria com requisições de duração muito desigual, e `ip_hash` não faz sentido sem sessão. Conexões keepalive com as réplicas evitam reabrir conexões a cada requisição.
+As senhas são armazenadas como hash SHA-256 e não são retornadas nas consultas.
+
+## Balanceamento de carga
+
+O Nginx distribui as requisições entre as réplicas utilizando round-robin, alternando entre elas a cada nova requisição.
+
+Essa estratégia foi escolhida porque todas as réplicas são iguais, não mantêm estado próprio e realizam operações de custo semelhante. Assim, não é necessário adicionar mecanismos de coordenação mais complexos.
+
+As conexões keepalive também são utilizadas para reduzir o custo de abertura de novas conexões.
+
+É possível alterar a quantidade de réplicas:
+
+```bash
+API_REPLICAS=5 docker compose up --build
+docker compose restart gateway
+```
 
 ## Decisões de projeto
 
-- Cada API usa o seu próprio schema no mesmo PostgreSQL e cria schema e tabela ao iniciar (`CREATE ... IF NOT EXISTS`). Um `pg_advisory_lock` evita corrida entre réplicas.
-- Cada réplica é limitada a 1 CPU e 512 MB, e abre um pool de 10 conexões (`DB_POOL_SIZE`). O PostgreSQL roda com `max_connections=300`.
-- A senha usa SHA-256 (e não bcrypt) para que o custo da criptografia não domine a comparação entre as stacks.
-- O Python roda com 1 worker por contêiner, para escalar apenas por réplicas, como as outras.
+- Cada API utiliza um schema próprio no mesmo PostgreSQL.
+- Os schemas e as tabelas são criados automaticamente na inicialização.
+- Um `pg_advisory_lock` evita conflitos durante a inicialização das réplicas.
+- Cada réplica possui limite de 1 CPU e 512 MB de memória.
+- Cada API utiliza um pool de 10 conexões com o banco.
+- O PostgreSQL utiliza `max_connections=300`.
+- O SHA-256 foi escolhido para evitar que o custo do hash de senhas influencie significativamente a comparação de desempenho.
+- O Python utiliza apenas um worker por contêiner, mantendo o escalonamento baseado em réplicas.
 
-## Ambiente de teste
+## Ambiente de testes
 
-O projeto foi desenvolvido e medido na máquina abaixo (os testes de carga e estresse foram feitos com o Apache JMeter 5.6.3, Java 8, rodando no mesmo computador).
+Os testes de carga e estresse foram realizados com Apache JMeter 5.6.3 e Java 8, na mesma máquina utilizada para executar os serviços.
 
 | Item | Configuração |
 |---|---|
-| CPU | AMD Ryzen 7 5700X3D (8 núcleos, 16 threads) |
-| Memória | 32 GB, 3200 MHz |
-| Sistema | Windows 10 Pro |
-| Contêineres | Docker Desktop 4.100.1 (WSL 2), Docker 29.9.3, Compose v5.7.1 |
+| Processador | AMD Ryzen 7 5700X3D |
+| Memória | 32 GB DDR4 3200 MHz |
+| Sistema operacional | Windows 10 Pro |
+| Docker Desktop | 4.100.1 |
+| Docker Engine | 29.9.3 |
+| Docker Compose | 5.7.1 |
 
-Os resultados dependem do hardware, e o gerador de carga compartilha a máquina com o sistema.
+Os resultados podem variar conforme o hardware utilizado, já que os serviços e o JMeter compartilham os recursos da máquina.
 
 ## Comandos úteis
 
 ```bash
-docker compose ps                  # estado dos contêineres
-docker compose logs -f go-api      # logs de uma API
-docker compose down                # parar
-docker compose down -v             # parar e apagar o banco
+docker compose ps                 # Verificar contêineres
+docker compose logs -f go-api     # Acompanhar logs de uma API
+docker compose down               # Parar o ambiente
+docker compose down -v            # Parar e remover os dados do banco
 ```
 
 ## Problemas comuns
 
-- **Porta ocupada (8080 ou 5432):** outro programa usa a porta. Pare-o, ou mude o lado esquerdo de `ports:` no `docker-compose.yml`.
-- **`502 Bad Gateway` logo após subir:** as APIs ainda estão iniciando; espere ficarem `healthy` em `docker compose ps`.
-- **Falha no build do `go-api`:** costuma ser rede (download dos módulos) ou versão do Go; confira que a imagem base é `golang:1.25-alpine`.
+- **Porta ocupada:** verifique se outro programa está utilizando as portas 8080 ou 5432. Se necessário, altere as portas no `docker-compose.yml`.
+- **502 Bad Gateway:** as APIs podem ainda estar iniciando. Aguarde até que fiquem `healthy`.
+- **Falha no build do Go:** verifique a conexão com a internet e a imagem base `golang:1.25-alpine`.
